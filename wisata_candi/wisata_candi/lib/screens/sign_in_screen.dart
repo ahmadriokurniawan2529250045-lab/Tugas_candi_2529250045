@@ -1,0 +1,203 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:encrypt/encrypt.dart' as encrypt;
+import '../widgets/animated_entrance.dart';
+
+class SignInScreen extends StatefulWidget {
+  const SignInScreen({super.key});
+
+  @override
+  State<SignInScreen> createState() => _SignInScreenState();
+}
+
+class _SignInScreenState extends State<SignInScreen> {
+  // TODO: 1. Deklarasikan variabel
+  final TextEditingController _usernameController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+
+  String _errorText = '';
+  bool _obscurePassword = true;
+
+  Future<Map<String, String>> _retrieveAndDecryptDataFromPrefs(
+      SharedPreferences sharedPreferences) async {
+    final encryptedUsername = sharedPreferences.getString('username') ?? '';
+    final encryptedPassword = sharedPreferences.getString('password') ?? '';
+    final keyString = sharedPreferences.getString('key') ?? '';
+    final ivString = sharedPreferences.getString('iv') ?? '';
+
+    if (encryptedUsername.isEmpty ||
+        encryptedPassword.isEmpty ||
+        keyString.isEmpty ||
+        ivString.isEmpty) {
+      return {};
+    }
+
+    final encrypt.Key key = encrypt.Key.fromBase64(keyString);
+    final iv = encrypt.IV.fromBase64(ivString);
+
+    final encrypter = encrypt.Encrypter(encrypt.AES(key));
+    final decryptedUsername = encrypter.decrypt64(encryptedUsername, iv: iv);
+    final decryptedPassword = encrypter.decrypt64(encryptedPassword, iv: iv);
+
+    // Mengembalikan data terdekripsi
+    return {'username': decryptedUsername, 'password': decryptedPassword};
+  }
+
+  void _signIn() async {
+    try {
+      final Future<SharedPreferences> prefsFuture =
+          SharedPreferences.getInstance();
+
+      final String username = _usernameController.text.trim();
+      final String password = _passwordController.text;
+      debugPrint('Sign in attempt');
+
+      if (username.isNotEmpty && password.isNotEmpty) {
+        final SharedPreferences prefs = await prefsFuture;
+        final data = await _retrieveAndDecryptDataFromPrefs(prefs);
+        if (data.isNotEmpty) {
+          final decryptedUsername = data['username'];
+          final decryptedPassword = data['password'];
+          if (username == decryptedUsername && password == decryptedPassword) {
+            await prefs.setBool('isSignedIn', true);
+            if (!mounted) return;
+            setState(() {
+              _errorText = '';
+            });
+            Navigator.of(context).pushNamedAndRemoveUntil('/', (route) => false);
+            debugPrint('Sign in succeeded');
+          } else {
+            if (!mounted) return;
+            setState(() {
+              _errorText = 'Nama pengguna atau kata sandi salah';
+            });
+            debugPrint('Username or password is incorrect');
+          }
+        } else {
+          if (!mounted) return;
+          setState(() {
+            _errorText = 'Akun belum terdaftar. Silakan Sign Up terlebih dahulu.';
+          });
+          debugPrint('No stored credentials found');
+        }
+      } else {
+        setState(() {
+          _errorText = 'Nama pengguna dan kata sandi tidak boleh kosong';
+        });
+        debugPrint('Username and password cannot be empty');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorText = 'Terjadi kesalahan saat Sign In';
+      });
+      debugPrint('An error occurred: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      // TODO: 2. Pasang AppBar
+      appBar: AppBar(
+        title: const Text('Sign In'),
+      ),
+      // TODO: 3. Pasang body
+      body: Center(
+          child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: Form(
+            child: AnimatedEntrance(
+              offset: const Offset(0, 0.06),
+              child: Column(
+              // TODO: 4. Atur mainAxisAlignment dan crossAxisAlignment
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                // TODO: 5. Pasang TextFormField Nama Pengguna
+                TextFormField(
+                  controller: _usernameController,
+                  decoration: const InputDecoration(
+                    labelText: "Nama Pengguna",
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                // TODO: 6. Pasang TextFormField Kata Sandi
+                const SizedBox(
+                  height: 20,
+                ),
+                TextFormField(
+                  controller: _passwordController,
+                  decoration: InputDecoration(
+                      labelText: "Kata Sandi",
+                      errorText: _errorText.isNotEmpty ? _errorText : null,
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        onPressed: () {
+                          setState(() {
+                            _obscurePassword = !_obscurePassword;
+                          });
+                        },
+                        icon: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 180),
+                          child: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_off
+                                : Icons.visibility,
+                            key: ValueKey<bool>(_obscurePassword),
+                          ),
+                        ),
+                      )),
+                  obscureText: _obscurePassword,
+                ),
+                // TODO: 7. Pasang ElevatedButton Sign In
+                const SizedBox(
+                  height: 20,
+                ),
+                ElevatedButton(
+                    onPressed: () {
+                      _signIn();
+                    },
+                    child: const Text("Sign In")),
+                // TODO: 8. Pasang TextButton Sign Up
+                const SizedBox(
+                  height: 10,
+                ),
+                // TextButton(
+                //     onPressed: () {
+                //       Navigator.pushNamed(context, '/signup');
+                //     },
+                //     child: Text('Belum punya akun? Daftar di sini.')
+                // ),
+                RichText(
+                    text: TextSpan(
+                        text: 'Belum punya akun? ',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          color: Colors.deepPurple,
+                        ),
+                        children: [
+                      TextSpan(
+                        text: 'Daftar di sini.',
+                        style: const TextStyle(
+                          color: Colors.blue,
+                          decoration: TextDecoration.underline,
+                          fontSize: 16,
+                        ),
+                        recognizer: TapGestureRecognizer()
+                          ..onTap = () {
+                            Navigator.pushNamed(context, '/signup');
+                          },
+                      ),
+                    ]))
+              ],
+              ),
+            ),
+          ),
+        ),
+      )),
+    );
+  }
+}
