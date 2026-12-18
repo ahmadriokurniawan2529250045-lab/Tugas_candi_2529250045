@@ -1,10 +1,12 @@
-import 'package:encrypt/encrypt.dart' as encrypt;
-import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:wisata_candi/widgets/edit_fullname_dialog.dart';
 
-import '../widgets/animated_entrance.dart';
-import '../widgets/profile_info_item.dart';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../utils/profile_image_storage.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -14,305 +16,354 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  // TODO: 1. Deklarasikan variabel yang dibutuhkan
-  bool isSignedIn = false;
-  String fullName = '';
-  String userName = '';
-  int favoriteCandiCount = 0;
-  late Color iconColor;
+  String fullName = 'Pengguna Wisata Candi';
+  String username = 'pengguna';
 
-  // Mengambil data pengguna dari SharedPreferences
-  Future<void> loadUserData() async {
-    final prefs = await SharedPreferences.getInstance();
+  Uint8List? profileImageBytes;
+  bool isLoading = true;
 
-    final signedIn = prefs.getBool('isSignedIn') ?? false;
+  final ImagePicker picker = ImagePicker();
 
-    if (!signedIn) {
-      setState(() {
-        isSignedIn = false;
-        fullName = '';
-        userName = '';
-      });
-      return;
-    }
-
-    try {
-      final keyString = prefs.getString('key') ?? '';
-      final ivString = prefs.getString('iv') ?? '';
-
-      final encryptedName = prefs.getString('fullname') ?? '';
-      final encryptedUsername = prefs.getString('username') ?? '';
-
-      if (keyString.isEmpty ||
-          ivString.isEmpty ||
-          encryptedName.isEmpty ||
-          encryptedUsername.isEmpty) {
-        return;
-      }
-
-      final key = encrypt.Key.fromBase64(keyString);
-      final iv = encrypt.IV.fromBase64(ivString);
-
-      final encrypter = encrypt.Encrypter(encrypt.AES(key));
-
-      final decryptedName = encrypter.decrypt64(encryptedName, iv: iv);
-
-      final decryptedUsername = encrypter.decrypt64(encryptedUsername, iv: iv);
-
-      if (!mounted) return;
-
-      setState(() {
-        isSignedIn = true;
-        fullName = decryptedName;
-        userName = decryptedUsername;
-      });
-    } catch (e) {
-      debugPrint('Gagal mengambil data pengguna: $e');
-    }
-  }
-
-  Future<void> loadFavoriteCount() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    // Mengambil seluruh key SharedPreferences
-    final keys = prefs.getKeys();
-
-    // Menghitung jumlah favorit yang bernilai true
-    int count = 0;
-
-    for (final key in keys) {
-      if (key.startsWith('favorite_') && prefs.getBool(key) == true) {
-        count++;
-      }
-    }
-
-    if (!mounted) return;
-
-    setState(() {
-      favoriteCandiCount = count;
-    });
-  }
+  static const String imageKey = 'profile_image_path';
 
   @override
   void initState() {
-    // TODO: implement initState
     super.initState();
-    loadUserData();
-    loadFavoriteCount();
+    loadProfile();
   }
 
-  // TODO: 5. Implementasi fungsi signIn
-  void signIn() async {
-    await Navigator.pushNamed(context, '/signin');
-
-    // Memuat ulang data setelah kembali dari halaman Sign In
-    if (!mounted) return;
-    await loadUserData();
-  }
-
-  void signUp() async {
-    await Navigator.pushNamed(context, '/signup');
-
-    if (!mounted) return;
-    await loadUserData();
-  }
-
-  // TODO: 6. Implementasi fungsi signOut
-  Future<void> signOut() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    await prefs.setBool('isSignedIn', false);
-    await prefs.setString('fullname', '');
-    await prefs.setString('username', '');
-    await prefs.setString('password', '');
-
-    setState(() {
-      isSignedIn = false;
-      fullName = '';
-      userName = '';
-    });
-  }
-
-  // TODO: 7. Implementasi fungsi Edit Full Name
-  Future<void> editFullName() async {
-    // Tampilkan dialog edit nama
-    final newName = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) {
-        return EditFullNameDialog(initialName: fullName);
-      },
-    );
-
-    // Validasi hasil dialog
-    if (!mounted || newName == null || newName.isEmpty) {
-      return;
-    }
-
+  // MEMUAT PROFIL
+  Future<void> loadProfile() async {
     try {
       final prefs = await SharedPreferences.getInstance();
 
-      final keyString = prefs.getString('key') ?? '';
-      final ivString = prefs.getString('iv') ?? '';
+      final savedName = prefs.getString('fullname');
+      final savedUsername = prefs.getString('username');
+      final savedImage = prefs.getString(imageKey);
 
-      if (keyString.isEmpty || ivString.isEmpty) {
-        throw Exception('Encryption key atau IV tidak ditemukan');
+      Uint8List? bytes;
+
+      if (savedImage != null && savedImage.isNotEmpty) {
+        try {
+          bytes = await loadProfileImage(savedImage);
+        } catch (e) {
+          debugPrint('Gagal memuat foto: $e');
+        }
       }
-
-      final key = encrypt.Key.fromBase64(keyString);
-      final iv = encrypt.IV.fromBase64(ivString);
-
-      final encrypter = encrypt.Encrypter(encrypt.AES(key));
-
-      // Enkripsi nama baru
-      final encryptedName = encrypter.encrypt(newName, iv: iv);
-
-      // Simpan ke SharedPreferences
-      await prefs.setString('fullname', encryptedName.base64);
 
       if (!mounted) return;
 
-      // Perbarui tampilan
       setState(() {
-        fullName = newName;
+        fullName = savedName ?? 'Pengguna Wisata Candi';
+        username = savedUsername ?? 'pengguna';
+        profileImageBytes = bytes;
+        isLoading = false;
+      });
+    } catch (e) {
+      debugPrint('Gagal memuat profil: $e');
+
+      if (!mounted) return;
+
+      setState(() {
+        isLoading = false;
+      });
+    }
+  }
+
+  // MENYIMPAN FOTO
+  Future<String> saveImage(XFile image) async {
+    return await saveProfileImage(image);
+  }
+
+  // MEMILIH FOTO KAMERA ATAU GALERI
+  Future<void> pickProfileImage(ImageSource source) async {
+    try {
+      final XFile? image = await picker.pickImage(
+        source: source,
+        imageQuality: 80,
+        maxWidth: 1000,
+      );
+
+      if (image == null) return;
+
+      final savedPath = await saveImage(image);
+
+      final bytes = await loadProfileImage(savedPath);
+
+      final prefs = await SharedPreferences.getInstance();
+
+      await prefs.setString(imageKey, savedPath);
+
+      if (!mounted) return;
+
+      setState(() {
+        profileImageBytes = bytes;
       });
 
-      debugPrint('Nama berhasil diperbarui');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Foto profil berhasil diperbarui'),
+        ),
+      );
     } catch (e) {
-      debugPrint('Gagal mengubah nama: $e');
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memilih foto: $e'),
+        ),
+      );
     }
+  }
+
+  // PILIHAN KAMERA DAN GALERI
+  void showImageOptions() {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) {
+        return SafeArea(
+          child: Wrap(
+            children: [
+              ListTile(
+                leading: const Icon(
+                  Icons.camera_alt,
+                  color: Colors.deepPurple,
+                ),
+                title: const Text('Ambil dari Kamera'),
+                onTap: () {
+                  Navigator.pop(context);
+                  pickProfileImage(ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.photo_library,
+                  color: Colors.deepPurple,
+                ),
+                title: const Text('Pilih dari Galeri'),
+                onTap: () {
+                  Navigator.pop(context);
+                  pickProfileImage(ImageSource.gallery);
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // EDIT NAMA LENGKAP
+  Future<void> editFullName() async {
+    final controller = TextEditingController(text: fullName);
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Edit Nama Lengkap'),
+          content: TextField(
+            controller: controller,
+            decoration: const InputDecoration(
+              labelText: 'Nama Lengkap',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(context, controller.text.trim());
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        );
+      },
+    );
+
+    controller.dispose();
+
+    if (result == null || result.isEmpty) return;
+
+    final prefs = await SharedPreferences.getInstance();
+
+    await prefs.setString('fullname', result);
+
+    if (!mounted) return;
+
+    setState(() {
+      fullName = result;
+    });
+  }
+
+  // LOGOUT
+  Future<void> logout() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    await prefs.setBool('isLoggedIn', false);
+
+    if (!mounted) return;
+
+    Navigator.pushNamedAndRemoveUntil(
+      context,
+      '/signin',
+      (route) => false,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SingleChildScrollView(
-        child: Stack(
-          children: [
-            Container(
-              height: 200,
-              width: double.infinity,
-              color: Colors.deepPurple,
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+      backgroundColor: const Color(0xFFF7F5FC),
+      appBar: AppBar(
+        title: const Text(
+          'Profil Saya',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        centerTitle: true,
+        backgroundColor: Colors.deepPurple,
+        foregroundColor: Colors.white,
+      ),
+      body: isLoading
+          ? const Center(
+              child: CircularProgressIndicator(),
+            )
+          : SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
               child: Column(
                 children: [
-                  // TODO: 2. Buat bagian ProfileHeader yang berisi gambar profil
-                  Align(
-                    alignment: Alignment.topCenter,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 200 - 50),
-                      child: AnimatedEntrance(
-                        index: 0,
-                        offset: const Offset(0, -0.06),
-                        child: Stack(
-                          alignment: Alignment.bottomRight,
-                          children: [
-                            Container(
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: Colors.deepPurple,
-                                  width: 2,
-                                ),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const CircleAvatar(
-                                radius: 50,
-                                backgroundImage: AssetImage(
-                                  'assets/images/placeholder_image.png',
-                                ),
-                              ),
-                            ),
-                            if (isSignedIn)
-                              IconButton(
-                                onPressed: () {},
-                                icon: Icon(
-                                  Icons.camera_alt,
-                                  color: Colors.deepPurple[50],
-                                ),
-                              ),
-                          ],
+                  const SizedBox(height: 20),
+
+                  // FOTO PROFIL
+                  Stack(
+                    children: [
+                      CircleAvatar(
+                        radius: 65,
+                        backgroundColor: Colors.deepPurple.shade100,
+                        backgroundImage: profileImageBytes != null
+                            ? MemoryImage(profileImageBytes!)
+                            : null,
+                        child: profileImageBytes == null
+                            ? const Icon(
+                                Icons.person,
+                                size: 75,
+                                color: Colors.deepPurple,
+                              )
+                            : null,
+                      ),
+
+                      // TOMBOL KAMERA
+                      Positioned(
+                        bottom: 0,
+                        right: 0,
+                        child: IconButton(
+                          onPressed: showImageOptions,
+                          icon: const Icon(
+                            Icons.camera_alt,
+                            color: Colors.white,
+                            size: 22,
+                          ),
+                          style: IconButton.styleFrom(
+                            backgroundColor: Colors.deepPurple,
+                          ),
                         ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 18),
+
+                  Text(
+                    fullName,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+
+                  const SizedBox(height: 5),
+
+                  Text(
+                    '@$username',
+                    style: TextStyle(
+                      color: Colors.grey.shade600,
+                    ),
+                  ),
+
+                  const SizedBox(height: 30),
+
+                  // INFORMASI PROFIL
+                  Card(
+                    elevation: 2,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    child: Column(
+                      children: [
+                        ListTile(
+                          leading: const Icon(
+                            Icons.person,
+                            color: Colors.deepPurple,
+                          ),
+                          title: const Text('Nama Lengkap'),
+                          subtitle: Text(fullName),
+                          trailing: const Icon(Icons.edit),
+                          onTap: editFullName,
+                        ),
+
+                        const Divider(height: 1),
+
+                        ListTile(
+                          leading: const Icon(
+                            Icons.account_circle,
+                            color: Colors.deepPurple,
+                          ),
+                          title: const Text('Username'),
+                          subtitle: Text('@$username'),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  // TOMBOL EDIT PROFIL
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: editFullName,
+                      icon: const Icon(Icons.edit),
+                      label: const Text('Edit Profil'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.deepPurple,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.all(15),
                       ),
                     ),
                   ),
-                  // TODO: 3. Buat bagian ProfileInfo yang berisi info profil
-                  const SizedBox(height: 20),
-                  Divider(color: Colors.deepPurple[100]),
-                  const SizedBox(height: 4),
-                  AnimatedEntrance(
-                    index: 1,
-                    offset: const Offset(0.05, 0),
-                    child: ProfileInfoItem(
-                      icon: Icons.lock,
-                      label: 'Pengguna',
-                      value: userName,
-                      iconColor: Colors.amber,
+
+                  const SizedBox(height: 12),
+
+                  // TOMBOL KELUAR
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: logout,
+                      icon: const Icon(Icons.logout),
+                      label: const Text('Keluar'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red,
+                        padding: const EdgeInsets.all(15),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Divider(color: Colors.deepPurple[100]),
-                  const SizedBox(height: 4),
-                  AnimatedEntrance(
-                    index: 2,
-                    offset: const Offset(0.05, 0),
-                    child: ProfileInfoItem(
-                      icon: Icons.person,
-                      label: 'Nama',
-                      value: fullName,
-                      showEditIcon: isSignedIn,
-                      onEditPressed: editFullName,
-                      iconColor: Colors.blue,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Divider(color: Colors.deepPurple[100]),
-                  const SizedBox(height: 4),
-                  AnimatedEntrance(
-                    index: 3,
-                    offset: const Offset(0.05, 0),
-                    child: ProfileInfoItem(
-                      icon: Icons.favorite,
-                      label: 'Favorit',
-                      value: favoriteCandiCount.toString(),
-                      iconColor: Colors.red,
-                    ),
-                  ),
-                  // TODO: 4. Buat ProfileActions yang berisi TextButton sign in/out
-                  const SizedBox(height: 4),
-                  Divider(color: Colors.deepPurple[100]),
-                  const SizedBox(height: 20),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 250),
-                    child: isSignedIn
-                        ? TextButton(
-                            key: const ValueKey('btn_sign_out'),
-                            onPressed: signOut,
-                            child: const Text('Sign Out'),
-                          )
-                        : Row(
-                            key: const ValueKey('btn_sign_in_up'),
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              ElevatedButton(
-                                onPressed: signIn,
-                                child: const Text('Sign In'),
-                              ),
-                              const SizedBox(width: 12),
-                              TextButton(
-                                onPressed: signUp,
-                                child: const Text('Sign Up'),
-                              ),
-                            ],
-                          ),
-                  ),
-                  const SizedBox(height: 24),
                 ],
               ),
             ),
-          ],
-        ),
-      ),
     );
   }
 }
